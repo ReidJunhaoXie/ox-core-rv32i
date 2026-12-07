@@ -7,6 +7,7 @@ module ifu
     input  logic [31:0] pc_add_jmp,
     input  logic [31:0] pc_add_jalr,
     input  pc_src_t     pc_src,
+    input  logic        pc_en ,
     output logic [31:0] pc
 );
     logic [31:0]    pc_next ;
@@ -23,8 +24,8 @@ module ifu
     end
     // revise to sync reset
     always_ff @(posedge clk ) begin : pc_reg
-        if (!rst_n) pc <= '0 ;
-        else        pc <= pc_next ;
+        if (!rst_n)         pc <= '0 ;
+        else if ( pc_en )   pc <= pc_next ;
     end
     
 endmodule

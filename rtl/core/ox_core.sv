@@ -13,6 +13,10 @@ module ox_core
     output  [31:0]  dm_wdata ,
     output  [3:0]   dm_byteen
 );
+    // For hazard forward unit
+    logic fwd_mem_a ; logic fwd_mem_b ;  logic fwd_wb_a ; logic fwd_wb_b ;
+    logic flush_id_ex ; logic flush_if_id ; logic stall_if_id ; logic stall_pc ;
+
     // IFU + IF/ID Reg--------------------------------
     pc_src_t        pc_src ;        // to IF
     logic [31:0]    alu_out_ex ;    // to IF/MEM
@@ -21,6 +25,7 @@ module ox_core
     ifu u_ifu(
         .clk(clk),.rst_n(reset_n),
         .pc_src(pc_src),.pc_add_jalr(alu_out_ex),.pc_add_jmp(pc_adder_out),
+        .pc_en(~stall_pc),
         .pc(pc_im)
     ) ;
     
@@ -31,7 +36,11 @@ module ox_core
             pc_if_id       <= '0 ;
             instr_if_id    <= '0 ; 
         end
-        else begin
+        else if(flush_if_id) begin
+            pc_if_id       <= '0 ;
+            instr_if_id    <= '0 ; 
+        end
+        else if(!stall_if_id) begin
             pc_if_id       <= pc_im ;
             instr_if_id    <= instr_im ; 
         end
@@ -63,20 +72,26 @@ module ox_core
         .rdata1(rf_rdata1),.rdata2(rf_rdata2),.wdata(rf_wdata_wb),
         .we(mem_wb_q.rf_wen)
     ) ;
+
     logic [31:0]    rf_rdata1_id_ex ;  
     logic [31:0]    rf_rdata2_id_ex ; 
     logic [31:0]    imme_ext_id_ex ;
+    logic [4:0]     rf_raddr1_id_ex ; // for hazard unit
+    logic [4:0]     rf_raddr2_id_ex ; // for hazard unit
     logic [4:0]     rf_waddr_id_ex ;
     logic [31:0]    pc_id_ex ;
     always_ff @( posedge clk ) begin : id_ex_r_ctrl
-        if(!reset_n)    id_ex_q <= '0 ;
-        else            id_ex_q <= id_ex_d ;
+        if(!reset_n)            id_ex_q <= '0 ;
+        else if(flush_id_ex)    id_ex_q <= '0 ;
+        else                    id_ex_q <= id_ex_d ;
     end
     always_ff @( posedge clk ) begin : id_ex_r_data
         rf_rdata1_id_ex <= rf_rdata1 ;
         rf_rdata2_id_ex <= rf_rdata2 ;
         imme_ext_id_ex  <= imme_ext_id ;
         rf_waddr_id_ex  <= rf_waddr_id ;
+        rf_raddr1_id_ex <= rf_raddr1 ;  // for hazard
+        rf_raddr2_id_ex <= rf_raddr2 ;  // for hazard
         pc_id_ex        <= pc_if_id ;
     end
 
@@ -85,14 +100,18 @@ module ox_core
     //logic [31:0]    alu_out_ex ;    // to IF/MEM  declaration in IF
     //logic [31:0]    pc_adder_out ;  // to IF      declaration in IF
     logic [31:0]    pc_add4_ex ;      // to MEM
+    logic [31:0]    alu_out_ex_mem ;  
+    logic [31:0]    rf_rdata2_fwd ;     // for hazard
     exu u_exu(
         .rf_rdata1(rf_rdata1_id_ex),.rf_rdata2(rf_rdata2_id_ex),.imme_ext(imme_ext_id_ex),.pc_in(pc_id_ex),
         .funct3(id_ex_q.funct3),.alu_ctrl(id_ex_q.alu_ctrl),.jp(id_ex_q.jp),.branch(id_ex_q.branch),.alub_src(id_ex_q.alub_src),.alua_src(id_ex_q.alua_src),
-        .pc_src(pc_src),.alu_out(alu_out_ex),.pc_adder_out(pc_adder_out),.pc_add4(pc_add4_ex)
+        .alu_src_mem(alu_out_ex_mem),.alu_src_wb(rf_wdata_wb),.fwd_mem_a(fwd_mem_a),.fwd_mem_b(fwd_mem_b),.fwd_wb_a(fwd_wb_a),.fwd_wb_b(fwd_wb_b),
+        .pc_src(pc_src),.alu_out(alu_out_ex),.pc_adder_out(pc_adder_out),.pc_add4(pc_add4_ex),
+        .rf_rdata2_fwd(rf_rdata2_fwd)
     ) ;
     ex_mem_t        ex_mem_q ;
-    logic [31:0]    alu_out_ex_mem ;  // declaration in IF
-    logic [31:0]    pc_add4_ex_mem ;  // declaration in IF
+    // logic [31:0]    alu_out_ex_mem ;         declaration before EX
+    logic [31:0]    pc_add4_ex_mem ;  
     logic [31:0]    rf_rdata2_ex_mem ;
     logic [4:0]     rf_waddr_ex_mem ;
     always_ff @( posedge clk ) begin : ex_mem_r_ctrl
@@ -107,7 +126,7 @@ module ox_core
     always_ff @( posedge clk ) begin : ex_mem_r_data
         alu_out_ex_mem      <= alu_out_ex ;
         pc_add4_ex_mem      <= pc_add4_ex ;
-        rf_rdata2_ex_mem    <= rf_rdata2_id_ex ;
+        rf_rdata2_ex_mem    <= rf_rdata2_fwd ;
         rf_waddr_ex_mem     <= rf_waddr_id_ex ;
     end
 
@@ -152,6 +171,29 @@ module ox_core
         .pc_add4(pc_add4_mem_wb),
         .rf_wdata(rf_wdata_wb) // back to RF
     ) ;
-    
+        // HFU (hazard and Forward Unit)
+    hfu u_hfu(
+        .rf_rd_src_mem(ex_mem_q.rf_rd_src),
+        .rf_wen_mem(ex_mem_q.rf_wen),
+        .rd_mem(rf_waddr_ex_mem),
+        .rf_wen_wb(mem_wb_q.rf_wen),
+        .rd_wb(rf_waddr_mem_wb),
+        .rs1_ex(rf_raddr1_id_ex),
+        .rs2_ex(rf_raddr2_id_ex),
+        .rf_rd_src_ex(id_ex_q.rf_rd_src),
+        .rf_wen_ex(id_ex_q.rf_wen),
+        .rd_ex(rf_waddr_id_ex),
+        .rs1_id(rf_raddr1),
+        .rs2_id(rf_raddr2),
+        .pc_src_ex(pc_src),
+        .forward_mem_a(fwd_mem_a),
+        .forward_mem_b(fwd_mem_b),
+        .forward_wb_a(fwd_wb_a),
+        .forward_wb_b(fwd_wb_b),
+        .flush_id_ex(flush_id_ex),
+        .flush_if_id(flush_if_id),
+        .stall_if_id(stall_if_id),
+        .stall_pc(stall_pc)
+    ) ;
 
 endmodule
