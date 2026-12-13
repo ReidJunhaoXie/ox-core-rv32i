@@ -7,12 +7,20 @@ module ox_core
     input   [31:0]  instr_im ,      // from IM
     input   [31:0]  dm_rdata_raw ,  // from DM
     
+    input           biu_stall,      // for bus interface
+
     output  [31:0]  pc_im ,         // to IM
     output  [31:0]  dm_addr ,
     output          dm_wen ,
     output  [31:0]  dm_wdata ,
-    output  [3:0]   dm_byteen
+    
+    output          core_req ,
+    output  [2:0]   hsize ,
+    output          dm_misalign ,
+    output          dm_wen_o
 );
+    logic   global_stall ;
+
     // For hazard forward unit
     logic fwd_mem_a ; logic fwd_mem_b ;  logic fwd_wb_a ; logic fwd_wb_b ;
     logic flush_id_ex ; logic flush_if_id ; logic stall_if_id ; logic stall_pc ;
@@ -22,10 +30,12 @@ module ox_core
     logic [31:0]    alu_out_ex ;    // to IF/MEM
     logic [31:0]    pc_adder_out ;  // to IF
 
+    logic   pc_en ;
+    assign  pc_en   =    ~(stall_pc||global_stall) ;
     ifu u_ifu(
         .clk(clk),.rst_n(reset_n),
         .pc_src(pc_src),.pc_add_jalr(alu_out_ex),.pc_add_jmp(pc_adder_out),
-        .pc_en(~stall_pc),
+        .pc_en(pc_en),
         .pc(pc_im)
     ) ;
     
@@ -35,6 +45,10 @@ module ox_core
         if(!reset_n) begin
             pc_if_id       <= '0 ;
             instr_if_id    <= '0 ; 
+        end
+        else if(global_stall) begin
+            pc_if_id       <= pc_if_id ;
+            instr_if_id    <= instr_if_id ; 
         end
         else if(flush_if_id) begin
             pc_if_id       <= '0 ;
@@ -82,17 +96,20 @@ module ox_core
     logic [31:0]    pc_id_ex ;
     always_ff @( posedge clk ) begin : id_ex_r_ctrl
         if(!reset_n)            id_ex_q <= '0 ;
+        else if(global_stall)   id_ex_q <= id_ex_q ;
         else if(flush_id_ex)    id_ex_q <= '0 ;
         else                    id_ex_q <= id_ex_d ;
     end
     always_ff @( posedge clk ) begin : id_ex_r_data
-        rf_rdata1_id_ex <= rf_rdata1 ;
-        rf_rdata2_id_ex <= rf_rdata2 ;
-        imme_ext_id_ex  <= imme_ext_id ;
-        rf_waddr_id_ex  <= rf_waddr_id ;
-        rf_raddr1_id_ex <= rf_raddr1 ;  // for hazard
-        rf_raddr2_id_ex <= rf_raddr2 ;  // for hazard
-        pc_id_ex        <= pc_if_id ;
+        if( ~global_stall ) begin
+            rf_rdata1_id_ex <= rf_rdata1 ;
+            rf_rdata2_id_ex <= rf_rdata2 ;
+            imme_ext_id_ex  <= imme_ext_id ;
+            rf_waddr_id_ex  <= rf_waddr_id ;
+            rf_raddr1_id_ex <= rf_raddr1 ;  // for hazard
+            rf_raddr2_id_ex <= rf_raddr2 ;  // for hazard
+            pc_id_ex        <= pc_if_id ;
+        end
     end
 
     // EXU + EX/MEM Reg----------------------------------
@@ -116,32 +133,38 @@ module ox_core
     logic [4:0]     rf_waddr_ex_mem ;
     always_ff @( posedge clk ) begin : ex_mem_r_ctrl
         if(!reset_n)    ex_mem_q <= '0 ;
-        else begin
+        else if(~global_stall) begin
                         ex_mem_q.rf_wen     <= id_ex_q.rf_wen ;
                         ex_mem_q.dm_wen     <= id_ex_q.dm_wen ;
+                        ex_mem_q.dm_ren     <= id_ex_q.dm_ren ;
                         ex_mem_q.rf_rd_src  <= id_ex_q.rf_rd_src ;
                         ex_mem_q.funct3     <= id_ex_q.funct3 ;
         end
     end
     always_ff @( posedge clk ) begin : ex_mem_r_data
-        alu_out_ex_mem      <= alu_out_ex ;
-        pc_add4_ex_mem      <= pc_add4_ex ;
-        rf_rdata2_ex_mem    <= rf_rdata2_fwd ;
-        rf_waddr_ex_mem     <= rf_waddr_id_ex ;
+        if(~global_stall) begin
+            alu_out_ex_mem      <= alu_out_ex ;
+            pc_add4_ex_mem      <= pc_add4_ex ;
+            rf_rdata2_ex_mem    <= rf_rdata2_fwd ;
+            rf_waddr_ex_mem     <= rf_waddr_id_ex ;
+        end
     end
 
     // LSU + MEM/WB Reg----------------------------------
     logic [31:0]    dm_wdata_mem ;  // to DM
     logic [31:0]    dm_rdata_mem ;  // to WB
-    logic [3:0]     byteen ;
+    // logic [3:0]     byteen ;
     assign  dm_wen      = ex_mem_q.dm_wen ; // to DM
     assign  dm_wdata    = dm_wdata_mem ;    // to DM
-    assign  dm_byteen   = byteen ;          // to DM
-    assign  dm_addr     = { alu_out_ex_mem[31:2],2'b00 } ; // to DM
+    // assign  dm_byteen   = byteen ;          // to DM
+    assign  dm_addr     = alu_out_ex_mem[31:0] ; // to DM
+
+    logic   rf_wen_o ;
     lsu u_lsu(
         .addr(alu_out_ex_mem[1:0]),.rf_rdata2(rf_rdata2_ex_mem),.dm_rdata_i(dm_rdata_raw),
-        .funct3(ex_mem_q.funct3),.dm_wen(ex_mem_q.dm_wen),
-        .dm_wdata_o(dm_wdata_mem),.dm_rdata_o(dm_rdata_mem),.byteen(byteen)
+        .funct3(ex_mem_q.funct3),.dm_wen(ex_mem_q.dm_wen),.dm_ren(ex_mem_q.dm_ren),.rf_wen(ex_mem_q.rf_wen),
+        .dm_wdata_o(dm_wdata_mem),.dm_rdata_o(dm_rdata_mem),
+        .core_req(core_req),.hsize(hsize),.dm_misalign(dm_misalign),.dm_wen_o(dm_wen_o),.rf_wen_o(rf_wen_o)
     ) ;
     // mem_wb_t        mem_wb_q ;           declaration in ID
     logic [31:0]    dm_rdata_mem_wb ;
@@ -150,16 +173,18 @@ module ox_core
     logic [31:0]    pc_add4_mem_wb ;
     always_ff @( posedge clk ) begin : mem_wb_r_ctrl
         if(!reset_n)    mem_wb_q <= '0 ;
-        else begin
-                        mem_wb_q.rf_wen     <= ex_mem_q.rf_wen ;
+        else if(~global_stall) begin
+                        mem_wb_q.rf_wen     <= rf_wen_o ;           // rf_wen_o gate by dm_misalign
                         mem_wb_q.rf_rd_src  <= ex_mem_q.rf_rd_src ;
         end 
     end
     always_ff @( posedge clk ) begin : mem_wb_r_data
-        dm_rdata_mem_wb <= dm_rdata_mem ;
-        alu_out_mem_wb  <= alu_out_ex_mem ;
-        pc_add4_mem_wb  <= pc_add4_ex_mem ;
-        rf_waddr_mem_wb <= rf_waddr_ex_mem ;
+        if(~global_stall) begin
+            dm_rdata_mem_wb <= dm_rdata_mem ;
+            alu_out_mem_wb  <= alu_out_ex_mem ;
+            pc_add4_mem_wb  <= pc_add4_ex_mem ;
+            rf_waddr_mem_wb <= rf_waddr_ex_mem ;
+        end
     end
 
     //  WBU  ----------------------------------
@@ -186,6 +211,7 @@ module ox_core
         .rs1_id(rf_raddr1),
         .rs2_id(rf_raddr2),
         .pc_src_ex(pc_src),
+        .biu_stall(biu_stall),
         .forward_mem_a(fwd_mem_a),
         .forward_mem_b(fwd_mem_b),
         .forward_wb_a(fwd_wb_a),
@@ -193,7 +219,8 @@ module ox_core
         .flush_id_ex(flush_id_ex),
         .flush_if_id(flush_if_id),
         .stall_if_id(stall_if_id),
-        .stall_pc(stall_pc)
+        .stall_pc(stall_pc),
+        .global_stall(global_stall)
     ) ;
 
 endmodule

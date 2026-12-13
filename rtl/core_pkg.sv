@@ -94,6 +94,7 @@ package core_pkg;
         logic           branch ;
         logic           rf_wen ;
         logic           dm_wen ;
+        logic           dm_ren ;
         rf_rd_src_t     rf_rd_src ;
         alub_src_t      alub_src ;
         alua_src_t      alua_src ;
@@ -106,6 +107,7 @@ package core_pkg;
         // control signal
         logic           rf_wen ;
         logic           dm_wen ;
+        logic           dm_ren ;
         rf_rd_src_t     rf_rd_src ;
         logic [2:0]     funct3;
     } ex_mem_t;
