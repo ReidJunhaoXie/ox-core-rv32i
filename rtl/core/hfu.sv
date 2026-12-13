@@ -17,6 +17,8 @@ import core_pkg::*;
 
     input   pc_src_t        pc_src_ex,
 
+    input                   biu_stall,
+
     output  logic           forward_mem_a,
     output  logic           forward_mem_b,
     output  logic           forward_wb_a,
@@ -25,8 +27,10 @@ import core_pkg::*;
     output  logic           flush_id_ex,
     output  logic           flush_if_id,
     output  logic           stall_if_id,
-    output  logic           stall_pc
+    output  logic           stall_pc,
+    output  logic           global_stall
 );
+    assign  global_stall    =   biu_stall ;
     logic   mem_fwd_a ;
     logic   mem_fwd_b ;
     logic   wb_fwd_a ;

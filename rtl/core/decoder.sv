@@ -10,6 +10,7 @@ import core_pkg::*;
     output imme_src_t   imme_src,
     output logic        rf_wen,
     output logic        dm_wen,
+    output logic        dm_ren,
     output rf_rd_src_t  rf_rd_src,
     output alub_src_t   alub_src,
     output alua_src_t   alua_src,
@@ -21,7 +22,7 @@ import core_pkg::*;
     
     always_comb begin : main_decoder
         // default : R-type disable rf write
-        jp = JP_ADD4 ; branch = 1'b0 ; imme_src = IMM_I ; rf_wen = 1'b0 ; dm_wen = 1'b0 ; 
+        jp = JP_ADD4 ; branch = 1'b0 ; imme_src = IMM_I ; rf_wen = 1'b0 ; dm_wen = 1'b0 ; dm_ren = 1'b0 ;
         rf_rd_src = RD_ALU ; alub_src = ALUB_RF ; alua_src =  ALUA_RF ; alu_op = 2'b10 ; 
 
         case (opcode)              // {jp,branch,imme_src,rf_wen,dm_wen,rf_rd_src,alub_src,alu_op}
@@ -32,7 +33,8 @@ import core_pkg::*;
                 rf_wen = 1'b1 ; alub_src = ALUB_IMME ; 
             end
             OP_LOAD: begin
-                rf_wen = 1'b1 ; rf_rd_src = RD_DM ; alub_src = ALUB_IMME ; alu_op = 2'b00 ; 
+                rf_wen = 1'b1 ; dm_ren = 1'b1 ;
+                rf_rd_src = RD_DM ; alub_src = ALUB_IMME ; alu_op = 2'b00 ; 
             end        
             OP_JALR: begin
                 jp = JP_ALU ; rf_wen = 1'b1 ; rf_rd_src = RD_PC ; alub_src = ALUB_IMME ; alu_op = 2'b00 ;
@@ -54,7 +56,7 @@ import core_pkg::*;
                 imme_src = IMM_U ; rf_wen = 1'b1 ; alub_src = ALUB_IMME ; alua_src = ALUA_PC ;  alu_op = 2'b00 ;
             end
             default  : begin
-                jp = JP_ADD4 ; branch = 1'b0 ; imme_src = IMM_I ; rf_wen = 1'b0 ; dm_wen = 1'b0 ; 
+                jp = JP_ADD4 ; branch = 1'b0 ; imme_src = IMM_I ; rf_wen = 1'b0 ; dm_wen = 1'b0 ; dm_ren = 1'b0 ;
                 rf_rd_src = RD_ALU ; alub_src = ALUB_RF ; alua_src = ALUA_RF ; alu_op = 2'b10 ; 
             end
         endcase
