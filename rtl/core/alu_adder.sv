@@ -28,11 +28,12 @@ module alu_adder (
             2'b00: cond = zero ;
             2'b10: cond = lt ;
             2'b11: cond = ltu ; 
+            default: ;
         endcase
         flag = cond ^ funct3[0] ;
     end
 
-    assign {cout,sum} = adder_a + adder_b + sub_en ; // add 1 after inverse
+    assign {cout,sum} = adder_a + adder_b + 33'(sub_en) ; // add 1 after inverse
     assign ltu  = ~cout ;
     assign lt   = (adder_a[31]!=adder_b[31])? sum[31] : adder_a[31] ;
     assign zero = (sum==32'b0) ;
