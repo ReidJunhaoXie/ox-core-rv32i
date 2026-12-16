@@ -2,6 +2,8 @@
 # 1. All the term of sim and syn
 sim/*
 syn/*
+sw/build
+syn/
 
 # ==========================================
 # 2. Exceptions
@@ -15,4 +17,4 @@ syn/*
 # reserve
 # !syn/*.sdc
 # !syn/*.tcl
-# !sim/*.cpp
+# !sim/*.cppsw/build/

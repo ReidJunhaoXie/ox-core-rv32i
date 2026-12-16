@@ -1,0 +1,14 @@
+../core_pkg.sv
+hfu.sv
+reg_file.sv
+ifu.sv
+decoder.sv
+imme_gen.sv
+idu.sv
+alu_adder.sv
+shifter.sv
+alu.sv
+exu.sv
+lsu.sv
+wbu.sv
+ox_core.sv
