@@ -1,22 +1,25 @@
-// load package
-import core_pkg::*;
-
 module dummy_iram #(
-    parameter int A_WIDTH = core_pkg::IRAM_ADDR_WIDTH      // addr width : 12, 12 - 2 = 10 = valid addr width
-)(
-    input  logic [31:0] pc,
-    output logic [31:0] inst
+    parameter int DEPTH_WORDS = 16384 // 64 KB = 16384 x 32-bit
+) (
+    input  logic [31:0] imem_addr_i,
+    output logic [31:0] imem_rdata_o
 );
-    logic [31:0] rom [0:(1<<(A_WIDTH-2))-1];  // 1<<10 => 1 left shift 10bit => 1024
 
-    // EDA load machine code
+    logic [31:0] mem [0:DEPTH_WORDS-1];
+    string       imem_path;
+
+    // 組合邏輯取指（對齊當前單拍 IF 設計）
+    assign imem_rdata_o = mem[imem_addr_i[15:2]];
+
     initial begin
-        $readmemh("test_data/iram_firmware.hex", rom); 
+        for (int i = 0; i < DEPTH_WORDS; i++) begin
+            mem[i] = 32'h0000_0013; // 空白處預填 NOP (addi x0, x0, 0)
+        end
+        if (!$value$plusargs("IMEM=%s", imem_path)) begin
+            imem_path = "imem.hex";
+        end
+        $readmemh(imem_path, mem);
     end
 
-    // Asynchrnous Read
-    // lowest 2 bit is invalid
-    //=========================================
-    assign inst = rom[pc[A_WIDTH-1:2]];    // pc -> rom
-
 endmodule
+
