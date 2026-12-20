@@ -1,7 +1,7 @@
 # ==============================================================================
 # ox-core-rv32i：Smoke Test 與 CoreMark（在 sw/ 底下執行；指令行開頭必須是 Tab）
 #   make run_smoke      Smoke Test
-#   make run_coremark   CoreMark 跑 10 次，檢查結果並印出 CoreMark/MHz
+#   make run_coremark   CoreMark 跑 10 次，檢查結果並將 CoreMark/MHz 寫入 sim.log
 # 每個目標底下就是依序執行的命令：make 先印出命令再執行，任何一行失敗就停下來
 # ==============================================================================
 
@@ -27,9 +27,11 @@ run_smoke: build_sim
 	build/obj_dir/Vtb_coremark +IMEM=build/smoke/imem.hex +DMEM=build/smoke/dmem.hex +MAX_CYCLES=500000
 
 # 前半和 run_smoke 一樣。模擬輸出接了 tee（同時印在螢幕、存進 sim.log），模擬失敗時 make 不會
-# 停在那一行，所以後面用 grep 逐行檢查 sim.log，找不到就停：模擬正常結束、4 組 CRC、CoreMark
-# 自己的驗證（不滿 10 秒也不會印這行）。最後的 awk 算 CoreMark/MHz = 10 次 × 1,000,000 ÷ Total ticks：
-# 10 要和 -DITERATIONS=10 一樣；$$4 是 Total ticks 那行的第 4 欄（Makefile 裡的 $ 要寫成 $$）
+# 停在那一行，所以後面用 grep 逐行檢查 sim.log，找不到就停：模擬正常結束、seed + 4 組 CRC、CoreMark
+# 自己的驗證（不滿 10 秒也不會印這行）。最後的 awk 在讀完檔案後（END）算 CoreMark/MHz，用 >> 附加
+# 寫入 sim.log，再用 tail 印出那一行（fix: 不接管線，awk 的 exit 1 才會讓 make 停下來）；
+# $$4 是 Total ticks 那行的第 4 欄。改跑的次數時三個地方要一起改：-DITERATIONS=10、awk 的 10、
+# crcfinal 的 0xfcaf（跑 1 次時是 0xe714）
 run_coremark: build_sim
 	mkdir -p build/coremark
 	riscv64-unknown-elf-gcc -march=rv32i -mabi=ilp32 -O2 -ffreestanding -nostdlib -Wall \
@@ -47,8 +49,10 @@ run_coremark: build_sim
 	grep -F '[0]crclist       : 0xe714' build/coremark/sim.log
 	grep -F '[0]crcmatrix     : 0x1fd7' build/coremark/sim.log
 	grep -F '[0]crcstate      : 0x8e3a' build/coremark/sim.log
+	grep -F '[0]crcfinal      : 0xfcaf' build/coremark/sim.log
 	grep -F 'Correct operation validated' build/coremark/sim.log
-	awk '/Total ticks/ { printf "[PASS] CoreMark/MHz = %.3f\n", 10 * 1000000 / $$4 }' build/coremark/sim.log
+	awk '/Total ticks/ { t = $$4 } END { if (!t) exit 1; printf "[PASS] CoreMark/MHz = %.3f\n", 10 * 1000000 / t }' build/coremark/sim.log >> build/coremark/sim.log
+	tail -n 1 build/coremark/sim.log
 
 clean:
 	rm -rf build

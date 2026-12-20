@@ -10,6 +10,8 @@ module tb_coremark;
     logic [31:0] imem_rdata;
 
     // DMEM 介面
+    logic        dmem_req;
+    logic        dmem_stall;
     logic        dmem_we;           // 對齊的 store
     logic [31:0] dmem_addr;         // 完整的 byte 位址
     logic [2:0]  dmem_size;         // hsize
@@ -27,8 +29,8 @@ module tb_coremark;
         .reset_n      (rst_n),
         .pc_im        (imem_addr),
         .instr_im     (imem_rdata),
-        .biu_stall    (1'b0),           // 理想記憶體：每筆存取當拍完成
-        .core_req     (),               // 接 BIU 時才用
+        .biu_stall    (dmem_stall),           // DM issue
+        .core_req     (dmem_req),               // core issue
         .dm_addr      (dmem_addr),
         .dm_wen       (),               // 不對齊的 store 也是 1，所以改用 dm_wen_o
         .dm_wen_o     (dmem_we),
@@ -40,17 +42,20 @@ module tb_coremark;
 
     dummy_iram u_iram (
         .imem_addr_i    (imem_addr),
-        .imem_rdata_o   (imem_rdata)
+        .imem_rdata_o   (imem_rdata),
+        .clk            (clk)
     );
 
     dummy_dram u_dram (
         .clk            (clk),
         .rst_n          (rst_n),
+        .dmem_req_i     (dmem_req),
         .dmem_we_i      (dmem_we),
         .dmem_addr_i    (dmem_addr),
         .dmem_size_i    (dmem_size),
         .dmem_wdata_i   (dmem_wdata),
-        .dmem_rdata_o   (dmem_rdata)
+        .dmem_rdata_o   (dmem_rdata),
+        .dmem_stall_o   (dmem_stall)
     );
 
     // Reset 與逾時看門狗（防止卡死無窮迴圈）
