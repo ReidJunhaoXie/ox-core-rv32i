@@ -1,0 +1,22 @@
+2K performance run parameters for coremark.
+CoreMark Size    : 666
+Total ticks      : 11244485
+Total time (secs): 11
+Iterations/Sec   : 0
+Iterations       : 10
+Compiler version : GCC13.2.0
+Compiler flags   : -march=rv32i -mabi=ilp32 -O2 -ffreestanding -nostdlib -Wall
+Memory location  : STATIC
+seedcrc          : 0xe9f5
+[0]crclist       : 0xe714
+[0]crcmatrix     : 0x1fd7
+[0]crcstate      : 0x8e3a
+[0]crcfinal      : 0xfcaf
+Correct operation validated. See README.md for run and reporting rules.
+
+[SIM] Program exited with code 0 at cycle 11293263
+- ../rtl/dummy_dram.sv:96: Verilog $finish
+- S i m u l a t i o n   R e p o r t: Verilator 5.049 devel
+- Verilator: $finish at 113ms; walltime 2.759 s; speed 40.931 ms/s
+- Verilator: cpu 2.757 s on 1 threads; allocated 7 MB
+[PASS] CoreMark/MHz = 0.889

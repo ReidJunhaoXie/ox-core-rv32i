@@ -1,21 +1,24 @@
 // 64 KB 資料記憶體（0x1000_0000）＋ MMIO（0x4000_0000）：CYCLE_LO/HI 唯讀、SIM_CHAR 印字、SIM_EXIT 結束
+// 同步讀取：load 拆成兩拍，第一拍收下位址並發 stall，第二拍送出資料；store 照舊一拍寫入
 module dummy_dram #(
     parameter int DEPTH_WORDS = 16384 // 64 KB = 16384 x 32-bit
 ) (
     input  logic        clk,
     input  logic        rst_n,
+    input  logic        dmem_req_i,    // 接 ox_core 的 core_req：對齊的 load 或 store
     input  logic        dmem_we_i,     // 接 ox_core 的 dm_wen_o：只有對齊的 store 才是 1
     input  logic [31:0] dmem_addr_i,   // 完整的 byte 位址
     input  logic [2:0]  dmem_size_i,   // ox_core 的 hsize：000 byte、001 halfword、010 word
     input  logic [31:0] dmem_wdata_i,
-    output logic [31:0] dmem_rdata_o
+    output logic [31:0] dmem_rdata_o,
+    output logic        dmem_stall_o   // 接 ox_core 的 stall 輸入：load 的第一拍為 1
 );
 
     logic [31:0] mem [0:DEPTH_WORDS-1];
     logic [63:0] cycle_cnt;
     string       dmem_path;
 
-    // 1. 64-bit cycle counter
+    // 1. 自由運轉的 64-bit cycle 計數器
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) cycle_cnt <= 64'd0;
         else        cycle_cnt <= cycle_cnt + 64'd1;
@@ -37,13 +40,16 @@ module dummy_dram #(
         endcase
     end
 
-    // 3. 讀取：組合邏輯送出整個 word，byte / halfword 由 core 自己挑
+    // 3. 讀取：同步讀取，正緣收下位址，下一拍送出那個位址的整個 word（byte / halfword 由 core 自己挑）
+    logic [31:0] raddr_q;
+    always_ff @(posedge clk) raddr_q <= dmem_addr_i;
+
     always_comb begin
         dmem_rdata_o = 32'd0;
-        if (is_dram) begin
-            dmem_rdata_o = mem[word_idx];
-        end else if (is_mmio) begin
-            case (mmio_off)
+        if (raddr_q[31:16] == 16'h1000) begin
+            dmem_rdata_o = mem[raddr_q[15:2]];
+        end else if (raddr_q[31:8] == 24'h4000_00) begin
+            case ({raddr_q[7:2], 2'b00})
                 8'h00:   dmem_rdata_o = cycle_cnt[31:0];
                 8'h04:   dmem_rdata_o = cycle_cnt[63:32];
                 default: dmem_rdata_o = 32'd0;
@@ -51,7 +57,16 @@ module dummy_dram #(
         end
     end
 
-    // 4. 寫入：正緣觸發，reset 期間不寫（用 always：mem 在 initial 也會被寫入）
+    // 4. load 拆成兩拍：第一拍 stall，位址在這拍結束時收進 raddr_q；第二拍放行，core 收下 dmem_rdata_o
+    //    stall 時 pipeline 凍結，第二拍的位址還是同一筆 load；store 不發 stall
+    logic load_wait_q;                     // 1：上一拍已經替這筆 load 發過 stall
+    always_ff @(posedge clk) begin
+        if (!rst_n) load_wait_q <= 1'b0;
+        else        load_wait_q <= dmem_stall_o;
+    end
+    assign dmem_stall_o = dmem_req_i && !dmem_we_i && !load_wait_q;
+
+    // 5. 寫入：正緣觸發，reset 期間不寫（用 always：mem 在 initial 也會被寫入）
     always @(posedge clk) begin
         if (rst_n && dmem_we_i) begin
             // 傳輸必須對齊、不能比 32 位元寬（core 已擋掉不對齊的 store，這裡防接錯訊號）
@@ -91,7 +106,7 @@ module dummy_dram #(
         end
     end
 
-    // 5. 預載 .rodata + .data
+    // 6. 預載 .rodata + .data
     initial begin
         for (int i = 0; i < DEPTH_WORDS; i++) mem[i] = 32'd0;
         if (!$value$plusargs("DMEM=%s", dmem_path)) begin

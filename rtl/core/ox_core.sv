@@ -30,13 +30,14 @@ module ox_core
     logic [31:0]    alu_out_ex ;    // to IF/MEM
     logic [31:0]    pc_adder_out ;  // to IF
 
+    logic   [31:0]  pc ;
     logic   pc_en ;
     assign  pc_en   =    ~(stall_pc||global_stall) ;
     ifu u_ifu(
         .clk(clk),.rst_n(reset_n),
         .pc_src(pc_src),.pc_add_jalr(alu_out_ex),.pc_add_jmp(pc_adder_out),
         .pc_en(pc_en),
-        .pc(pc_im)
+        .pc(pc),.pc_im(pc_im)
     ) ;
     
     logic [31:0]    pc_if_id ;
@@ -55,7 +56,7 @@ module ox_core
             instr_if_id    <= '0 ; 
         end
         else if(!stall_if_id) begin
-            pc_if_id       <= pc_im ;
+            pc_if_id       <= pc ;
             instr_if_id    <= instr_im ; 
         end
     end
