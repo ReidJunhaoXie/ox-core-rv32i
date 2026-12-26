@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.2.0-sync-ram
+## v0.2.0-sync-ram (2026-12-26)
 - `ifu` / `core`: 新增早 `pc` 一拍的 `pc_im` (comb-logic: 含 `pc_en` 維持與 `reset_n` 控制) drive IMEM，讓 sync-read 的指令與 `pc` 對齊
 - `dummy_iram`: 改為 1-cycle synchronous read
 - `dummy_dram`: read 路徑改為 1-cycle synchronous read；Load 第 1 拍拉 `dm_stall` (Load 2 cycles，Store 維持 1 cycle)
